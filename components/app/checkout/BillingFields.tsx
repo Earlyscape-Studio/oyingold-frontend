@@ -85,7 +85,7 @@ export function BillingFields({ values, errors, disabled, onChange }: Props) {
 
     return (
         <div className="space-y-5">
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2">
                 <Field name="firstName" label="First name" error={errors.firstName}>
                     <Input {...input("firstName")} placeholder="First name" autoComplete="given-name" />
                 </Field>
