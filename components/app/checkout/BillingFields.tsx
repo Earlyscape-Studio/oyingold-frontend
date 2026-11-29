@@ -92,9 +92,6 @@ export function BillingFields({ values, errors, disabled, onChange }: Props) {
                 <Field name="lastName" label="Last name" error={errors.lastName}>
                     <Input {...input("lastName")} placeholder="Last name" autoComplete="family-name" />
                 </Field>
-                <Field name="companyName" label="Company Name " optional error={errors.companyName}>
-                    <Input {...input("companyName")} autoComplete="organization" />
-                </Field>
             </div>
 
             <Field name="address" label="Address" error={errors.address}>
