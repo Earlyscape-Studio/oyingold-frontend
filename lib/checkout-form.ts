@@ -82,6 +82,11 @@ export function getDeliveryState(values: CheckoutFormValues): string {
     return values.shipToDifferent ? values.shipState : values.state;
 }
 
+// The local government of the delivery address, matching getDeliveryState.
+export function getDeliveryLga(values: CheckoutFormValues): string {
+    return values.shipToDifferent ? values.shipLga : values.lga;
+}
+
 // A local government belongs to one state, so it is cleared whenever it no longer fits the
 // state beside it. Doing this on the merged values (rather than in each select's handler)
 // keeps it correct however the state changed: picked by hand or filled from a saved address.

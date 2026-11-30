@@ -7,7 +7,7 @@ import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatNaira, formatNairaExact } from "@/lib/format";
-import { getCartItemUnitPrice, type Cart } from "@/lib/api";
+import { getCartItemUnitPrice, getCartTotal, type Cart } from "@/lib/api";
 import type { Totals } from "@/lib/checkout-api";
 
 function Row({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
@@ -22,6 +22,7 @@ function Row({ label, value, strong }: { label: string; value: React.ReactNode; 
 export function OrderSummary({
     cart,
     totals,
+    awaitingLocation = false,
     totalsLoading,
     totalsError,
     submitting,
@@ -29,12 +30,14 @@ export function OrderSummary({
 }: {
     cart: Cart;
     totals: Totals | null;
+    // True until the delivery state and local government are chosen: shipping can't be priced yet.
+    awaitingLocation?: boolean;
     totalsLoading: boolean;
     totalsError: string | null;
     submitting: boolean;
     onRetryTotals: () => void;
 }) {
-    const placeOrderDisabled = submitting || totalsLoading || !totals;
+    const placeOrderDisabled = submitting || awaitingLocation || totalsLoading || !totals;
 
     return (
         <aside className="h-fit rounded-lg border p-5">
@@ -78,7 +81,19 @@ export function OrderSummary({
             </ul>
 
             <div className="mt-5 space-y-3 border-t pt-5">
-                {totalsError ? (
+                {awaitingLocation ? (
+                    <>
+                        <Row label="Sub-total" value={formatNairaExact(getCartTotal(cart))} />
+                        <Row
+                            label="Shipping"
+                            value={
+                                <span className="text-right text-xs text-muted-foreground">
+                                    Calculated once you choose your delivery state and local government
+                                </span>
+                            }
+                        />
+                    </>
+                ) : totalsError ? (
                     <div className="space-y-2 text-sm">
                         <p className="text-destructive">{totalsError}</p>
                         <Button type="button" variant="outline" size="sm" onClick={onRetryTotals}>

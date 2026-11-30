@@ -159,6 +159,8 @@ export type AdminPayment = {
 
 export type Order = {
     id: string;
+    // The number customers see as OG-000042 (see formatOrderReference).
+    orderNumber: number;
     status: OrderStatus;
     totalAmount: string;
     trackingNumber: string | null;
@@ -227,6 +229,20 @@ export type CustomerOrder = {
     shippingAddress: ShippingAddress | null;
     createdAt: string;
     items: CustomerOrderItem[];
+}
+
+// One order with its full breakdown, as GET /me/orders/:id returns it. Used for receipts.
+export type CustomerOrderDetail = CustomerOrder & {
+    subtotal: number;
+    shippingFee: number;
+    paymentFee: number;
+    discount: number;
+    contact: {
+        email: string | null;
+        phone: string | null;
+        companyName: string | null;
+    };
+    notes: string | null;
 }
 
 export type PaginatedOrders = {
@@ -929,6 +945,25 @@ export async function getMyOrders(
 
     if(!res.ok){
         throw new Error(`Failed to fetch your orders, ${res.status}`);
+    }
+
+    return res.json();
+}
+
+
+export async function getMyOrder(
+    id: string,
+    accessToken: string
+): Promise<CustomerOrderDetail> {
+    const res = await fetch(`${API_URL}/me/orders/${encodeURIComponent(id)}`, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`
+        },
+        cache: "no-store"
+    });
+
+    if(!res.ok){
+        throw new Error(`Failed to fetch your order, ${res.status}`);
     }
 
     return res.json();

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase-client";
 import { getOrder, type Order } from "@/lib/api";
-import { formatNaira } from "@/lib/format";
+import { formatNaira, formatOrderReference } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     Card,
@@ -25,6 +25,7 @@ import { OrderAttentionCard } from "@/components/app/admin/OrderAttentionCard";
 import { OrderPaymentsCard } from "@/components/app/admin/OrderPaymentsCard";
 import { OrderDeliveryCard } from "@/components/app/admin/OrderDeliveryCard";
 import { OrderTotalsCard } from "@/components/app/admin/OrderTotalsCard";
+import { DeliverySlipButton } from "@/components/app/admin/DeliverySlipButton";
 
 
 export default function AdminOrderDetailPage() {
@@ -91,11 +92,14 @@ export default function AdminOrderDetailPage() {
 
     return (
         <div className="mx-auto max-w-3xl space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold">Order #{order.id.slice(0, 8)}</h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                    {order.user.email} · placed {new Date(order.createdAt).toLocaleString()}
-                </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl font-bold">Order {formatOrderReference(order.orderNumber)}</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        {order.user.email} · placed {new Date(order.createdAt).toLocaleString()}
+                    </p>
+                </div>
+                <DeliverySlipButton order={order} />
             </div>
 
             <OrderAttentionCard

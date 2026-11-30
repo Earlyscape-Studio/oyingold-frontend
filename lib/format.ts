@@ -45,3 +45,10 @@ export function formatMonthYear(iso: string): string {
     timeZone: "Africa/Lagos",
   });
 }
+
+
+// The reference customers and staff see for an order, e.g. OG-000042.
+// Matches the backend's formatOrderNumber.
+export function formatOrderReference(orderNumber: number): string {
+  return `OG-${String(orderNumber).padStart(6, "0")}`;
+}
