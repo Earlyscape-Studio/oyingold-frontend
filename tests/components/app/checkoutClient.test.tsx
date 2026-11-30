@@ -76,6 +76,7 @@ vi.mock("@/lib/checkout-api", async (importOriginal) => ({
 vi.mock("@/lib/payment-flow", () => ({ startCardPayment: vi.fn() }));
 
 import { CheckoutClient } from "@/components/app/checkout/CheckoutClient";
+import { getMyAddresses } from "@/lib/api";
 import { createOrder, getCheckoutQuote } from "@/lib/checkout-api";
 import { startCardPayment } from "@/lib/payment-flow";
 
@@ -93,16 +94,25 @@ const placedOrder = {
     reference: "OG-000042"
 };
 
-async function renderReadyForm() {
+function mockQuotes() {
     vi.mocked(getCheckoutQuote).mockResolvedValue({
         ok: true,
         quotes: { COD: totals(), CARD: totals({ paymentFee: 450, total: 22950 }) }
     });
+}
+
+async function renderReadyForm() {
+    mockQuotes();
 
     render(<CheckoutClient />);
 
-    // Wait for the saved address to prefill and the totals to load.
-    await waitFor(() => expect(screen.getByDisplayValue("25 City Drive")).toBeTruthy());
+    // The form starts empty; "Use my saved details" fills it. The saved address loads in the
+    // background, so keep pressing until it has arrived.
+    await waitFor(() => {
+        fireEvent.click(screen.getByRole("button", { name: /use my saved details/i }));
+        expect(screen.getByDisplayValue("25 City Drive")).toBeTruthy();
+    });
+    // Then wait for the totals to load.
     await waitFor(() =>
         expect((screen.getByRole("button", { name: /place order/i }) as HTMLButtonElement).disabled).toBe(false)
     );
@@ -110,6 +120,42 @@ async function renderReadyForm() {
 
 beforeEach(() => {
     vi.clearAllMocks();
+});
+
+describe("CheckoutClient: starting state", () => {
+    it("starts with empty fields, even for a customer with saved details", async () => {
+        mockQuotes();
+        render(<CheckoutClient />);
+
+        await waitFor(() => expect(getMyAddresses).toHaveBeenCalled());
+
+        expect((screen.getByPlaceholderText("First name") as HTMLInputElement).value).toBe("");
+        expect(screen.queryByDisplayValue("25 City Drive")).toBeNull();
+        expect(screen.queryByDisplayValue("ada@example.com")).toBeNull();
+    });
+
+    it("prices no shipping until the delivery state and local government are chosen", async () => {
+        mockQuotes();
+        render(<CheckoutClient />);
+        await waitFor(() => expect(getMyAddresses).toHaveBeenCalled());
+
+        expect(getCheckoutQuote).not.toHaveBeenCalled();
+        expect(screen.getByText(/calculated once you choose your delivery state/i)).toBeTruthy();
+        expect(screen.queryByText("Total")).toBeNull();
+        expect(
+            (screen.getByRole("button", { name: /place order/i }) as HTMLButtonElement).disabled
+        ).toBe(true);
+    });
+
+    it("fills the form on request, and only then asks for a shipping quote", async () => {
+        await renderReadyForm();
+
+        expect((screen.getByPlaceholderText("First name") as HTMLInputElement).value).toBe("Ada");
+        expect(screen.getByDisplayValue("ada@example.com")).toBeTruthy();
+        expect(getCheckoutQuote).toHaveBeenCalledWith("Lagos", "tok");
+        expect(screen.getByText("Shipping")).toBeTruthy();
+        expect(screen.queryByText(/calculated once you choose/i)).toBeNull();
+    });
 });
 
 describe("CheckoutClient: card payments", () => {
@@ -201,7 +247,7 @@ describe("CheckoutClient: cash on delivery", () => {
         fireEvent.click(screen.getByRole("radio", { name: /cash on delivery/i }));
         fireEvent.click(screen.getByRole("button", { name: /place order/i }));
 
-        await waitFor(() => expect(push).toHaveBeenCalledWith("/account"));
+        await waitFor(() => expect(push).toHaveBeenCalledWith("/checkout/complete?order=o1"));
 
         expect(vi.mocked(createOrder).mock.calls[0][0]).toMatchObject({ paymentMethod: "COD" });
         expect(vi.mocked(createOrder).mock.calls[0][0]).not.toHaveProperty("checkoutMode");

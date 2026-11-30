@@ -18,6 +18,7 @@ vi.mock("@/lib/api", () => ({ resolveOrderAttention: vi.fn() }));
 function makeOrder(overrides: Partial<Order> = {}): Order {
     return {
         id: "o1",
+        orderNumber: 42,
         status: "UNFULFILLED",
         totalAmount: "22950",
         trackingNumber: null,

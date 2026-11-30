@@ -8,6 +8,7 @@ import type { Order } from "@/lib/api";
 function makeOrder(overrides: Partial<Order> = {}): Order {
     return {
         id: "o1",
+        orderNumber: 42,
         status: "PENDING_PAYMENT",
         totalAmount: "22950",
         trackingNumber: null,

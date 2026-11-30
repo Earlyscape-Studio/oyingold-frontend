@@ -13,6 +13,7 @@ import {
     type PaymentVerification
 } from "@/lib/checkout-api";
 import { startCardPayment } from "@/lib/payment-flow";
+import { OrderReceipt } from "@/components/app/receipt/OrderReceipt";
 
 // After the popup or the hosted page, the gateway can take a moment to settle.
 // Check a few times before asking the customer to check again themselves.
@@ -60,6 +61,19 @@ export function PaymentResultClient({ reference }: { reference: string | null })
     const [checkRound, setCheckRound] = useState(0);
     const accessToken = session?.access_token;
     const cartRefreshed = useRef(false);
+
+    // The receipt under a paid or failed result: shown only when we know which order it is for.
+    function receiptFor(result: PaymentVerification, status: "PAID" | "FAILED") {
+        if (!result.order || !accessToken) return null;
+        return (
+            <OrderReceipt
+                orderId={result.order.id}
+                accessToken={accessToken}
+                status={status}
+                payment={result.payment}
+            />
+        );
+    }
 
     // Checks the payment now, and again a few times while it is still pending.
     useEffect(() => {
@@ -179,6 +193,7 @@ export function PaymentResultClient({ reference }: { reference: string | null })
 
         case "paid":
             return (
+                <>
                 <Panel title="Payment received. Thank you!" tone="success">
                     <p>
                         {view.result.order
@@ -194,11 +209,14 @@ export function PaymentResultClient({ reference }: { reference: string | null })
                         </Button>
                     </div>
                 </Panel>
+                {receiptFor(view.result, "PAID")}
+                </>
             );
 
         case "failed": {
             const order = view.result.order;
             return (
+                <>
                 <Panel title="Your payment didn't go through" tone="danger">
                     <p>
                         {view.result.message ??
@@ -215,6 +233,8 @@ export function PaymentResultClient({ reference }: { reference: string | null })
                         </Button>
                     </div>
                 </Panel>
+                {receiptFor(view.result, "FAILED")}
+                </>
             );
         }
 
