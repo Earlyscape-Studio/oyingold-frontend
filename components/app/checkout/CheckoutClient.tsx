@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
-import { getMyAddresses } from "@/lib/api";
+import { getMyAddresses, type SavedAddress } from "@/lib/api";
 import {
     CARD_PAYMENTS_ENABLED,
     createOrder,
@@ -20,6 +20,7 @@ import {
     EMPTY_FORM,
     buildCheckoutPayload,
     firstInvalidField,
+    getDeliveryLga,
     getDeliveryState,
     normalizeLocation,
     splitFullName,
@@ -67,9 +68,14 @@ export function CheckoutClient() {
     const [quotesError, setQuotesError] = useState<string | null>(null);
     const [quoteRetry, setQuoteRetry] = useState(0);
 
-    const prefilled = useRef(false);
+    const [savedAddress, setSavedAddress] = useState<SavedAddress | null>(null);
+    const savedChecked = useRef(false);
     const accessToken = session?.access_token;
     const deliveryState = getDeliveryState(values);
+    const deliveryLga = getDeliveryLga(values);
+    // Shipping is priced from where the order goes, so nothing is quoted until the state and
+    // the local government are both chosen.
+    const locationReady = isNigerianState(deliveryState) && isLgaOfState(deliveryState, deliveryLga);
     const hasItems = !!cart && cart.items.length > 0;
 
     function update(patch: Partial<CheckoutFormValues>) {
@@ -82,20 +88,11 @@ export function CheckoutClient() {
         });
     }
 
-    // Prefill once from the account and the last-used saved address. Only empty
-    // fields are filled, so nothing the customer has typed is overwritten.
+    // The form starts empty. The account details and the last-used saved address are only
+    // offered, through "Use my saved details", never filled in on their own.
     useEffect(() => {
-        if (!accessToken || !user || prefilled.current) return;
-        prefilled.current = true;
-
-        const name = splitFullName(user.fullName);
-        setValues((prev) => ({
-            ...prev,
-            firstName: prev.firstName || name.firstName,
-            lastName: prev.lastName || name.lastName,
-            email: prev.email || user.email,
-            phone: prev.phone || user.phone || ""
-        }));
+        if (!accessToken || !user || savedChecked.current) return;
+        savedChecked.current = true;
 
         getMyAddresses(accessToken)
             .then((addresses) => {
@@ -106,41 +103,57 @@ export function CheckoutClient() {
                     return;
                 }
 
-                const address =
+                setSavedAddress(
                     addresses.find((a) => a.isLastUsed) ??
-                    addresses.find((a) => a.isDefault) ??
-                    addresses[0];
-                const addressName = splitFullName(address.fullName);
-
-                setValues((prev) => {
-                    const state = prev.state || (isNigerianState(address.state) ? address.state : "");
-                    // Older saved addresses have no LGA, and one only fits the state it was saved with.
-                    const lga =
-                        address.lga && state === address.state && isLgaOfState(state, address.lga)
-                            ? address.lga
-                            : "";
-
-                    return {
-                        ...prev,
-                        firstName: prev.firstName || addressName.firstName,
-                        lastName: prev.lastName || addressName.lastName,
-                        phone: prev.phone || address.phone,
-                        address: prev.address || address.street,
-                        city: prev.city || address.city,
-                        state,
-                        lga: prev.lga || lga
-                    };
-                });
+                        addresses.find((a) => a.isDefault) ??
+                        addresses[0]
+                );
             })
             .catch(() => {
-                // Prefill is a convenience; a failure just leaves the form empty.
+                // This is a convenience; a failure just means nothing is offered.
             });
     }, [accessToken, user]);
+
+    function applySavedDetails() {
+        if (!user) return;
+
+        const account = splitFullName(user.fullName);
+        const addressName = savedAddress ? splitFullName(savedAddress.fullName) : null;
+        const state =
+            savedAddress && isNigerianState(savedAddress.state) ? savedAddress.state : "";
+        // Older saved addresses have no LGA, and one only fits the state it was saved with.
+        const lga =
+            savedAddress?.lga && state && isLgaOfState(state, savedAddress.lga)
+                ? savedAddress.lga
+                : "";
+
+        setValues((prev) =>
+            normalizeLocation({
+                ...prev,
+                firstName: account.firstName || addressName?.firstName || "",
+                lastName: account.lastName || addressName?.lastName || "",
+                email: user.email,
+                phone: user.phone || savedAddress?.phone || "",
+                address: savedAddress?.street ?? prev.address,
+                city: savedAddress?.city ?? prev.city,
+                state: state || prev.state,
+                lga
+            })
+        );
+        setErrors({});
+    }
 
     // Shipping depends on where the order goes, so totals are re-quoted when the
     // delivery state or the cart changes. Both payment methods come back at once.
     useEffect(() => {
         if (!accessToken || !hasItems) return;
+
+        if (!locationReady) {
+            setQuotes(null);
+            setQuotesLoading(false);
+            setQuotesError(null);
+            return;
+        }
 
         let cancelled = false;
         setQuotesLoading(true);
@@ -156,7 +169,7 @@ export function CheckoutClient() {
         return () => {
             cancelled = true;
         };
-    }, [accessToken, hasItems, cart, deliveryState, quoteRetry]);
+    }, [accessToken, hasItems, cart, deliveryState, locationReady, quoteRetry]);
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
@@ -226,7 +239,7 @@ export function CheckoutClient() {
         // can't place another order.
         setPlacedReference(result.order.reference);
         toast.success(`Order ${result.order.reference} placed`);
-        router.push("/account");
+        router.push(`/checkout/complete?order=${encodeURIComponent(result.order.id)}`);
         void refreshCart();
     }
 
@@ -235,7 +248,7 @@ export function CheckoutClient() {
             <div className="py-16 text-center">
                 <p className="text-lg font-semibold text-blue-950">Thank you! Your order is placed.</p>
                 <p className="mt-2 text-sm text-muted-foreground">
-                    Order {placedReference}. Taking you to your orders…
+                    Order {placedReference}. Taking you to your receipt…
                 </p>
             </div>
         );
@@ -284,7 +297,18 @@ export function CheckoutClient() {
         >
             <div className="space-y-10">
                 <section>
-                    <h2 className="mb-5 text-lg font-medium text-blue-950">Billing Information</h2>
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-lg font-medium text-blue-950">Billing Information</h2>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={submitting}
+                            onClick={applySavedDetails}
+                        >
+                            Use my saved details
+                        </Button>
+                    </div>
                     <BillingFields
                         values={values}
                         errors={errors}
@@ -322,6 +346,7 @@ export function CheckoutClient() {
             <OrderSummary
                 cart={cart}
                 totals={quotes?.[values.paymentMethod] ?? null}
+                awaitingLocation={!locationReady}
                 totalsLoading={quotesLoading}
                 totalsError={quotesError}
                 submitting={submitting}

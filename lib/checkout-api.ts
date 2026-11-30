@@ -150,10 +150,20 @@ export type InitializedPayment =
     | {mode: "STANDARD"; redirectLink: string}
     | {mode: "INLINE"; config: InlineConfig};
 
+// What a receipt needs to know about the payment itself.
+export type PaymentSummary = {
+    reference: string;
+    amount: number;
+    status: "PENDING" | "PAID" | "FAILED";
+    channel: string | null;
+    paidAt: string | null;
+}
+
 export type PaymentVerification = {
     paymentStatus: "PENDING" | "PAID" | "FAILED";
     message?: string;
     order: {id: string; reference: string; status: string} | null;
+    payment?: PaymentSummary | null;
 }
 
 type ApiFailure = {ok: false; error: string; notFound?: boolean};
