@@ -79,6 +79,7 @@ import { CheckoutClient } from "@/components/app/checkout/CheckoutClient";
 import { getMyAddresses } from "@/lib/api";
 import { createOrder, getCheckoutQuote } from "@/lib/checkout-api";
 import { startCardPayment } from "@/lib/payment-flow";
+import { toast } from "sonner";
 
 const totals = (overrides = {}) => ({
     subtotal: 21000,
@@ -94,10 +95,19 @@ const placedOrder = {
     reference: "OG-000042"
 };
 
+const noDiscount = {
+    source: null,
+    couponCode: null,
+    label: null,
+    amount: 0,
+    couponError: null
+} as const;
+
 function mockQuotes() {
     vi.mocked(getCheckoutQuote).mockResolvedValue({
         ok: true,
-        quotes: { COD: totals(), CARD: totals({ paymentFee: 450, total: 22950 }) }
+        quotes: { COD: totals(), CARD: totals({ paymentFee: 450, total: 22950 }) },
+        discounts: { COD: noDiscount, CARD: noDiscount }
     });
 }
 
@@ -120,6 +130,7 @@ async function renderReadyForm() {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
 });
 
 describe("CheckoutClient: starting state", () => {
@@ -152,7 +163,7 @@ describe("CheckoutClient: starting state", () => {
 
         expect((screen.getByPlaceholderText("First name") as HTMLInputElement).value).toBe("Ada");
         expect(screen.getByDisplayValue("ada@example.com")).toBeTruthy();
-        expect(getCheckoutQuote).toHaveBeenCalledWith("Lagos", "tok");
+        expect(getCheckoutQuote).toHaveBeenCalledWith("Lagos", "tok", undefined);
         expect(screen.getByText("Shipping")).toBeTruthy();
         expect(screen.queryByText(/calculated once you choose/i)).toBeNull();
     });
@@ -252,5 +263,123 @@ describe("CheckoutClient: cash on delivery", () => {
         expect(vi.mocked(createOrder).mock.calls[0][0]).toMatchObject({ paymentMethod: "COD" });
         expect(vi.mocked(createOrder).mock.calls[0][0]).not.toHaveProperty("checkoutMode");
         expect(startCardPayment).not.toHaveBeenCalled();
+    });
+});
+
+
+describe("CheckoutClient: discounts and coupons", () => {
+    const couponInfo = {
+        source: "coupon",
+        couponCode: "SAVE10",
+        label: "SAVE10",
+        amount: 2100,
+        couponError: null
+    } as const;
+
+    function mockQuotesWith(discounts: Record<string, unknown>) {
+        const discounted = totals({ discount: 2100, total: 20400 });
+        vi.mocked(getCheckoutQuote).mockResolvedValue({
+            ok: true,
+            quotes: { COD: discounted, CARD: { ...discounted, paymentFee: 408, total: 20808 } },
+            discounts: { COD: discounts, CARD: discounts } as never
+        });
+    }
+
+    async function renderWithQuotes() {
+        render(<CheckoutClient />);
+        await waitFor(() => {
+            fireEvent.click(screen.getByRole("button", { name: /use my saved details/i }));
+            expect(screen.getByDisplayValue("25 City Drive")).toBeTruthy();
+        });
+        await waitFor(() =>
+            expect((screen.getByRole("button", { name: /place order/i }) as HTMLButtonElement).disabled).toBe(false)
+        );
+    }
+
+    it("asks for the quote with the saved coupon and names it on the discount line", async () => {
+        window.sessionStorage.setItem("oyingold:coupon", "SAVE10");
+        mockQuotesWith(couponInfo);
+
+        await renderWithQuotes();
+
+        expect(getCheckoutQuote).toHaveBeenCalledWith("Lagos", "tok", "SAVE10");
+        expect(screen.getByText("Discount (SAVE10)")).toBeTruthy();
+        expect(screen.getByText(/-₦2,100/)).toBeTruthy();
+        expect(screen.getByText(/Coupon/).textContent).toContain("SAVE10");
+    });
+
+    it("names the automatic first-order discount without a coupon", async () => {
+        mockQuotesWith({
+            source: "first_order",
+            couponCode: null,
+            label: "First order discount",
+            amount: 2100,
+            couponError: null
+        });
+
+        await renderWithQuotes();
+
+        expect(screen.getByText("First order discount")).toBeTruthy();
+    });
+
+    it("sends the applied coupon with the order and forgets it once the order is placed", async () => {
+        window.sessionStorage.setItem("oyingold:coupon", "SAVE10");
+        mockQuotesWith(couponInfo);
+        await renderWithQuotes();
+        vi.mocked(createOrder).mockResolvedValueOnce({ ok: true, order: placedOrder as never });
+
+        fireEvent.click(screen.getByRole("radio", { name: /cash on delivery/i }));
+        fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+        await waitFor(() => expect(push).toHaveBeenCalledWith("/checkout/complete?order=o1"));
+        expect(vi.mocked(createOrder).mock.calls[0][0]).toMatchObject({ couponCode: "SAVE10" });
+        expect(window.sessionStorage.getItem("oyingold:coupon")).toBeNull();
+    });
+
+    it("sends no couponCode when none is applied", async () => {
+        await renderReadyForm();
+        vi.mocked(createOrder).mockResolvedValueOnce({ ok: true, order: placedOrder as never });
+
+        fireEvent.click(screen.getByRole("radio", { name: /cash on delivery/i }));
+        fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+        await waitFor(() => expect(createOrder).toHaveBeenCalled());
+        expect(vi.mocked(createOrder).mock.calls[0][0]).not.toHaveProperty("couponCode");
+    });
+
+    it("drops the coupon and explains when the server refuses the order because of it", async () => {
+        window.sessionStorage.setItem("oyingold:coupon", "SAVE10");
+        mockQuotesWith(couponInfo);
+        await renderWithQuotes();
+        vi.mocked(createOrder).mockResolvedValueOnce({
+            ok: false,
+            error: "That coupon has expired.",
+            code: "COUPON_INVALID"
+        });
+
+        fireEvent.click(screen.getByRole("radio", { name: /cash on delivery/i }));
+        fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("That coupon has expired."));
+        expect(window.sessionStorage.getItem("oyingold:coupon")).toBeNull();
+        expect(push).not.toHaveBeenCalled();
+        // the form is usable again, and the totals are asked for again without the coupon
+        await waitFor(() =>
+            expect((screen.getByRole("button", { name: /place order/i }) as HTMLButtonElement).disabled).toBe(false)
+        );
+    });
+
+    it("drops a saved coupon that the quote says no longer works", async () => {
+        window.sessionStorage.setItem("oyingold:coupon", "OLD10");
+        mockQuotesWith({
+            ...noDiscount,
+            couponError: { reason: "EXPIRED", message: "That coupon has expired." }
+        });
+
+        // The quote is only asked for once a delivery location is chosen.
+        await renderWithQuotes();
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("That coupon has expired."));
+        expect(window.sessionStorage.getItem("oyingold:coupon")).toBeNull();
     });
 });

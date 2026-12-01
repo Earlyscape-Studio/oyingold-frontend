@@ -23,6 +23,32 @@ export type Totals = {
 
 export type CheckoutQuotes = Record<PaymentMethod, Totals>;
 
+// Why a typed coupon code wasn't used. `reason` is for code, `message` is safe to show.
+export type CouponFailure = {
+    reason: string;
+    message: string;
+}
+
+// Which discount an order gets: a coupon the customer typed, the automatic first-order
+// discount, or none. Comes with every quote, one per payment method.
+export type DiscountInfo = {
+    source: "coupon" | "first_order" | null;
+    couponCode: string | null;
+    label: string | null;
+    amount: number;
+    couponError: CouponFailure | null;
+}
+
+export type CheckoutDiscounts = Record<PaymentMethod, DiscountInfo>;
+
+export const NO_DISCOUNT: DiscountInfo = {
+    source: null,
+    couponCode: null,
+    label: null,
+    amount: 0,
+    couponError: null
+};
+
 export type CreateOrderInput = {
     paymentMethod: PaymentMethod;
     checkoutMode?: CheckoutMode;
@@ -43,6 +69,8 @@ export type CreateOrderInput = {
     };
     notes?: string;
     saveAddress?: boolean;
+    // The coupon code the customer applied; the server works out what it is worth.
+    couponCode?: string;
 }
 
 // CustomerOrder plus the checkout fields the API now returns.
@@ -51,6 +79,9 @@ export type PlacedOrder = CustomerOrder & {
     shippingFee: number;
     paymentFee: number;
     discount: number;
+    couponCode?: string | null;
+    firstOrderDiscount?: boolean;
+    discountLabel?: string | null;
     paymentMethod: PaymentMethod;
 }
 
@@ -71,10 +102,15 @@ const NETWORK_ERROR = "Couldn't reach the server. Check your connection and try 
 
 export async function getCheckoutQuote(
     state: string,
-    accessToken: string
-): Promise<{ok: true; quotes: CheckoutQuotes} | {ok: false; error: string}> {
+    accessToken: string,
+    couponCode?: string
+): Promise<
+    | {ok: true; quotes: CheckoutQuotes; discounts: CheckoutDiscounts}
+    | {ok: false; error: string}
+> {
     const url = new URL(`${API_URL}/checkout/quote`);
     if (state) url.searchParams.set("state", state);
+    if (couponCode) url.searchParams.set("coupon", couponCode);
 
     let res: Response;
     try {
@@ -92,7 +128,39 @@ export async function getCheckoutQuote(
         return {ok: false, error: data?.error ?? "Couldn't calculate your totals."};
     }
 
-    return {ok: true, quotes: data.quotes};
+    return {
+        ok: true,
+        quotes: data.quotes,
+        discounts: data.discounts ?? {CARD: NO_DISCOUNT, COD: NO_DISCOUNT}
+    };
+}
+
+
+// Tries a typed coupon code against the customer's cart without placing anything.
+//   applied    - the code takes money off: keep it.
+//   not_needed - the code is fine but a bigger discount already applies, so it wouldn't be used.
+// A code that can't be used comes back as ok:false with a message that is safe to show.
+export async function checkCoupon(
+    code: string,
+    accessToken: string,
+    state = "",
+    method: PaymentMethod = "COD"
+): Promise<
+    | {ok: true; outcome: "applied" | "not_needed"; code: string; discount: DiscountInfo}
+    | {ok: false; error: string}
+> {
+    const result = await getCheckoutQuote(state, accessToken, code);
+    if (!result.ok) return result;
+
+    const info = result.discounts[method] ?? NO_DISCOUNT;
+    if (info.couponError) return {ok: false, error: info.couponError.message};
+
+    return {
+        ok: true,
+        outcome: info.source === "coupon" ? "applied" : "not_needed",
+        code,
+        discount: info
+    };
 }
 
 
@@ -101,7 +169,8 @@ export async function createOrder(
     accessToken: string
 ): Promise<
     | {ok: true; order: PlacedOrder; payment?: PaymentInit}
-    | {ok: false; error: string; shortages?: StockShortage[]}
+    // code is the server's error code, e.g. "COUPON_INVALID" when the applied coupon stopped working.
+    | {ok: false; error: string; shortages?: StockShortage[]; code?: string}
 > {
     let res: Response;
     try {
@@ -123,7 +192,8 @@ export async function createOrder(
         return {
             ok: false,
             error: data?.error ?? "We couldn't place your order. Please try again.",
-            shortages: data?.shortages ?? undefined
+            shortages: data?.shortages ?? undefined,
+            code: typeof data?.code === "string" ? data.code : undefined
         };
     }
 
