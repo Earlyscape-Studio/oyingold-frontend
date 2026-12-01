@@ -169,6 +169,42 @@ describe("CheckoutClient: starting state", () => {
     });
 });
 
+describe("CheckoutClient: starting state", () => {
+    it("starts with empty fields, even for a customer with saved details", async () => {
+        mockQuotes();
+        render(<CheckoutClient />);
+
+        await waitFor(() => expect(getMyAddresses).toHaveBeenCalled());
+
+        expect((screen.getByPlaceholderText("First name") as HTMLInputElement).value).toBe("");
+        expect(screen.queryByDisplayValue("25 City Drive")).toBeNull();
+        expect(screen.queryByDisplayValue("ada@example.com")).toBeNull();
+    });
+
+    it("prices no shipping until the delivery state and local government are chosen", async () => {
+        mockQuotes();
+        render(<CheckoutClient />);
+        await waitFor(() => expect(getMyAddresses).toHaveBeenCalled());
+
+        expect(getCheckoutQuote).not.toHaveBeenCalled();
+        expect(screen.getByText(/calculated once you choose your delivery state/i)).toBeTruthy();
+        expect(screen.queryByText("Total")).toBeNull();
+        expect(
+            (screen.getByRole("button", { name: /place order/i }) as HTMLButtonElement).disabled
+        ).toBe(true);
+    });
+
+    it("fills the form on request, and only then asks for a shipping quote", async () => {
+        await renderReadyForm();
+
+        expect((screen.getByPlaceholderText("First name") as HTMLInputElement).value).toBe("Ada");
+        expect(screen.getByDisplayValue("ada@example.com")).toBeTruthy();
+        expect(getCheckoutQuote).toHaveBeenCalledWith("Lagos", "tok");
+        expect(screen.getByText("Shipping")).toBeTruthy();
+        expect(screen.queryByText(/calculated once you choose/i)).toBeNull();
+    });
+});
+
 describe("CheckoutClient: card payments", () => {
     it("defaults to card when card payments are on, and shows the card fee in the total", async () => {
         await renderReadyForm();
