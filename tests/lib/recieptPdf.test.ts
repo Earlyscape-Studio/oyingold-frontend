@@ -52,6 +52,44 @@ describe("receipt PDF", () => {
     });
 });
 
+describe("receipt PDF with a discount", () => {
+    function pdfText(doc: { output: (type: "arraybuffer") => ArrayBuffer }): string {
+        return new TextDecoder("latin1").decode(new Uint8Array(doc.output("arraybuffer")));
+    }
+
+    it("builds a one-page receipt for a coupon order, even with the longest allowed code", async () => {
+        for (const couponCode of ["SAVE10", "A".repeat(32)]) {
+            const doc = await buildReceiptPdf(
+                buildReceiptData(customerOrder({ discount: 2100, couponCode, total: 20850 }), { status: "PAID" })
+            );
+            expect(pdfHeader(doc)).toBe("%PDF-");
+            expect(doc.getNumberOfPages()).toBe(1);
+        }
+    });
+
+    it("prints the coupon code on its own line under a plain Discount row", async () => {
+        const doc = await buildReceiptPdf(
+            buildReceiptData(customerOrder({ discount: 2100, couponCode: "SAVE10" }), { status: "PAID" })
+        );
+        const text = pdfText(doc);
+
+        expect(text).toContain("Coupon SAVE10");
+        expect(text).not.toContain("Discount (SAVE10)");
+    });
+
+    it("names the first-order discount in the row", async () => {
+        const doc = await buildReceiptPdf(
+            buildReceiptData(customerOrder({ discount: 2100, firstOrderDiscount: true }), { status: "PAID" })
+        );
+        expect(pdfText(doc)).toContain("First order discount");
+    });
+
+    it("prints no discount row when there is none", async () => {
+        const doc = await buildReceiptPdf(buildReceiptData(customerOrder(), { status: "PAID" }));
+        expect(pdfText(doc)).not.toContain("Coupon");
+    });
+});
+
 describe("delivery slip PDF", () => {
     it("builds a one-page slip for a normal order", async () => {
         const doc = await buildDeliverySlipPdf(buildDeliverySlipData(adminOrder(), "OG-000042"));

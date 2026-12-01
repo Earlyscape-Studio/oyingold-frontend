@@ -63,6 +63,27 @@ describe("ReceiptView", () => {
         expect(screen.getByText("Victoria Island, Eti-Osa")).toBeTruthy();
     });
 
+    it("names the coupon on the discount line", () => {
+        const order = customerOrder({ discount: 2100, couponCode: "SAVE10", total: 20850 });
+        render(<ReceiptView data={buildReceiptData(order, { status: "PAID", payment })} />);
+
+        expect(screen.getByText("Discount (SAVE10)")).toBeTruthy();
+        expect(screen.getByText("-₦2,100")).toBeTruthy();
+    });
+
+    it("names the automatic first-order discount", () => {
+        const order = customerOrder({ discount: 2100, firstOrderDiscount: true, total: 20850 });
+        render(<ReceiptView data={buildReceiptData(order, { status: "PAID", payment })} />);
+
+        expect(screen.getByText("First order discount")).toBeTruthy();
+    });
+
+    it("shows no discount line when there is no discount", () => {
+        render(<ReceiptView data={buildReceiptData(customerOrder(), { status: "PAID", payment })} />);
+
+        expect(screen.queryByText(/discount/i)).toBeNull();
+    });
+
     it("says plainly that a failed payment was not taken", () => {
         render(<ReceiptView data={buildReceiptData(customerOrder(), { status: "FAILED", payment })} />);
 

@@ -1,6 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatNairaExact } from "@/lib/format";
 import type { Order } from "@/lib/api";
+import { discountLineLabel } from "@/lib/receipt";
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
     return (
@@ -30,7 +31,15 @@ export function OrderTotalsCard({ order }: { order: Order }) {
                 {paymentFee > 0 && (
                     <Row label="Card processing fee" value={formatNairaExact(paymentFee)} />
                 )}
-                {discount > 0 && <Row label="Discount" value={`-${formatNairaExact(discount)}`} />}
+                {discount > 0 && (
+                    <Row
+                        label={discountLineLabel({
+                            couponCode: order.couponCode,
+                            firstOrderDiscount: order.firstOrderDiscountApplied
+                        })}
+                        value={`-${formatNairaExact(discount)}`}
+                    />
+                )}
                 <Row label="Total" value={formatNairaExact(order.totalAmount)} strong />
             </CardContent>
         </Card>

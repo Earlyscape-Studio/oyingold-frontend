@@ -93,7 +93,7 @@ export function ReceiptView({ data }: { data: ReceiptData }) {
                 {data.paymentFee > 0 && (
                     <Line label="Card processing fee" value={formatNairaExact(data.paymentFee)} />
                 )}
-                {data.discount > 0 && <Line label="Discount" value={`-${formatNairaExact(data.discount)}`} />}
+                {data.discount > 0 && <Line label={data.discountLabel} value={`-${formatNairaExact(data.discount)}`} />}
                 <div className="border-t pt-3">
                     <Line
                         label={data.status === "PAID" ? "Total paid" : "Total"}
