@@ -222,7 +222,14 @@ export async function buildReceiptPdf(data: ReceiptData): Promise<jsPDF> {
     totalsRow("Sub-total", money(data.subtotal));
     totalsRow("Shipping", money(data.shippingFee));
     if (data.paymentFee > 0) totalsRow("Card processing fee", money(data.paymentFee));
-    if (data.discount > 0) totalsRow("Discount", `-${money(data.discount)}`);
+    if (data.discount > 0) {
+        // A long coupon code won't fit beside the amount, so the code goes on a small line below.
+        totalsRow(data.couponCode ? "Discount" : data.discountLabel, `-${money(data.discount)}`);
+        if (data.couponCode) {
+            text(doc, `Coupon ${data.couponCode}`, labelX, y - 1.8, { size: 8, color: GREY });
+            y += 3.5;
+        }
+    }
     rule(doc, y - 3, labelX, right);
     y += 1;
     totalsRow(data.status === "PAID" ? "Total paid" : "Total", money(data.total), true);

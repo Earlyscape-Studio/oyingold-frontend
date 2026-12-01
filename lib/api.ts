@@ -176,6 +176,10 @@ export type Order = {
     shippingFee: string;
     paymentFee: string;
     discount: string;
+    // What produced the discount, if any: a coupon code, or the automatic first-order discount.
+    // Optional because orders from before coupons existed don't have them.
+    couponCode?: string | null;
+    firstOrderDiscountApplied?: boolean;
     // Details captured at checkout. Null on orders from before checkout existed.
     contactEmail: string | null;
     contactPhone: string | null;
@@ -237,6 +241,10 @@ export type CustomerOrderDetail = CustomerOrder & {
     shippingFee: number;
     paymentFee: number;
     discount: number;
+    // Which discount that was: the coupon's code, or the automatic first-order discount.
+    couponCode?: string | null;
+    firstOrderDiscount?: boolean;
+    discountLabel?: string | null;
     contact: {
         email: string | null;
         phone: string | null;
