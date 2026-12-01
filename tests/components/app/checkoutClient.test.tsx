@@ -187,7 +187,7 @@ describe("CheckoutClient: starting state", () => {
         await waitFor(() => expect(getMyAddresses).toHaveBeenCalled());
 
         expect(getCheckoutQuote).not.toHaveBeenCalled();
-        expect(screen.getByText(/calculated once you choose your delivery state/i)).toBeTruthy();
+        expect(screen.getByText(/Shipping is calculated once you choose your state and local government/i)).toBeTruthy();
         expect(screen.queryByText("Total")).toBeNull();
         expect(
             (screen.getByRole("button", { name: /place order/i }) as HTMLButtonElement).disabled
