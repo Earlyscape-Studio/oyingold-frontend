@@ -174,6 +174,13 @@ export function CheckoutClient() {
             return;
         }
 
+        if (!locationReady) {
+            setQuotes(null);
+            setQuotesLoading(false);
+            setQuotesError(null);
+            return;
+        }
+
         let cancelled = false;
         setQuotesLoading(true);
         setQuotesError(null);
