@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Image01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CouponBox } from "@/components/app/CouponBox";
 import {
     Table,
     TableHeader,
@@ -20,6 +21,8 @@ import { formatNaira } from "@/lib/format";
 import { getCartItemUnitPrice, getCartTotal, type CartItem } from "@/lib/api";
 import { useCart } from "@/lib/cart-context";
 import {useAuth} from "@/lib/auth-context";
+import { checkCoupon, getCheckoutQuote, type DiscountInfo } from "@/lib/checkout-api";
+import { BIGGER_DISCOUNT_NOTICE, discountRowLabel, useCoupon } from "@/lib/coupon";
 
 
 
@@ -28,12 +31,18 @@ import {useAuth} from "@/lib/auth-context";
 
 export function CartClient() {
     const { cart, loading, isLoggedIn, error, updateItemQuantity, removeItem, refreshCart } = useCart();
-    const {setAuthMenuOpen} = useAuth();
+    const {session, setAuthMenuOpen} = useAuth();
+    const accessToken = session?.access_token;
 
     const [localQuantities, setLocalQuantities] = useState<Record<string, number>>({});
     const [updating, setUpdating] = useState(false);
     const [removingId, setRemovingId] = useState<string | null>(null);
-    const [couponCode, setCouponCode] = useState("");
+    const { code: couponCode, ready: couponReady, setCode: applyCode, clear: clearCoupon } = useCoupon();
+    const [couponBusy, setCouponBusy] = useState(false);
+    const [couponError, setCouponError] = useState<string | null>(null);
+    const [couponNotice, setCouponNotice] = useState<string | null>(null);
+    // What the server says the cart is worth off: the typed coupon or the automatic first-order discount.
+    const [discount, setDiscount] = useState<DiscountInfo | null>(null);
 
     // useEffect(() => {
     //     if (!cart) return;
@@ -57,6 +66,45 @@ export function CartClient() {
 
 
     const subtotal = useMemo(() => getCartTotal(cart), [cart])
+    const hasItems = !!cart && cart.items.length > 0;
+
+    // The discount is priced by the server, never worked out here. It is asked again whenever
+    // the cart or the applied code changes. Shipping isn't known yet, so only the discount is used.
+    useEffect(() => {
+        if (!couponReady || !accessToken || !hasItems) {
+            setDiscount(null);
+            return;
+        }
+
+        let cancelled = false;
+
+        getCheckoutQuote("", accessToken, couponCode ?? undefined).then((result) => {
+            if (cancelled) return;
+            if (!result.ok) {
+                setDiscount(null);
+                return;
+            }
+
+            const info = result.discounts.COD;
+
+            // The saved code stopped working (expired, used up, ...): drop it and say why.
+            if (couponCode && info.couponError) {
+                toast.error(info.couponError.message);
+                clearCoupon();
+                return;
+            }
+
+            setDiscount(info);
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [couponReady, accessToken, hasItems, cart, couponCode, clearCoupon]);
+
+    const discountAmount = discount?.amount ?? 0;
+    const biggerDiscountNotice =
+        couponCode && discount && discount.source !== "coupon" ? BIGGER_DISCOUNT_NOTICE : null;
 
 
     async function handleRemove(itemId: string) {
@@ -105,9 +153,35 @@ export function CartClient() {
     }
 
 
-    function handleApplyCoupon() {
-        if (!couponCode.trim()) return;
-        toast.info("Coupons aren't availble yet.")
+    async function handleApplyCoupon(input: string) {
+        if (!accessToken) return;
+
+        setCouponBusy(true);
+        setCouponError(null);
+        setCouponNotice(null);
+
+        const result = await checkCoupon(input, accessToken);
+
+        setCouponBusy(false);
+
+        if (!result.ok) {
+            setCouponError(result.error);
+            return;
+        }
+
+        if (result.outcome === "not_needed") {
+            setCouponNotice(BIGGER_DISCOUNT_NOTICE);
+            return;
+        }
+
+        applyCode(result.code);
+        toast.success("Coupon applied");
+    }
+
+    function handleRemoveCoupon() {
+        clearCoupon();
+        setCouponError(null);
+        setCouponNotice(null);
     }
 
     if (loading) {
@@ -193,21 +267,14 @@ export function CartClient() {
             </div>
 
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
-                <div className="flex gap-3">
-                    <Input
-                        placeholder="Coupon Code"
-                        value={couponCode}
-                        onChange={(e) => setCouponCode(e.target.value)}
-                        className="max-w-xs rounded-md"
-                    />
-                    <Button
-                        variant="destructive"
-                        className="bg-red-600 text-white hover:bg-red-700"
-                        onClick={handleApplyCoupon}
-                    >
-                        Apply Coupon
-                    </Button>
-                </div>
+                <CouponBox
+                    appliedCode={couponCode}
+                    busy={couponBusy}
+                    error={couponError}
+                    notice={biggerDiscountNotice ?? couponNotice}
+                    onApply={handleApplyCoupon}
+                    onRemove={handleRemoveCoupon}
+                />
 
                 <div className="rounded-lg border p-6">
                     <h2 className="text-lg font-bold text-blue-950">Cart Total</h2>
@@ -216,13 +283,19 @@ export function CartClient() {
                             <span>Subtotal:</span>
                             <span>{formatNaira(subtotal)}</span>
                         </div>
+                        {discountAmount > 0 && (
+                            <div className="flex items-center justify-between border-b pb-3 text-green-700">
+                                <span>{discountRowLabel(discount)}:</span>
+                                <span>-{formatNaira(discountAmount)}</span>
+                            </div>
+                        )}
                         <div className="flex items-center justify-between border-b pb-3">
                             <span>Shipping:</span>
                             <span className="text-muted-foreground">Calculated at checkout</span>
                         </div>
                         <div className="flex items-center justify-between">
                             <span>Estimated total:</span>
-                            <span className="font-semibold">{formatNaira(subtotal)}</span>
+                            <span className="font-semibold">{formatNaira(Math.max(0, subtotal - discountAmount))}</span>
                         </div>
                     </div>
                     <Button

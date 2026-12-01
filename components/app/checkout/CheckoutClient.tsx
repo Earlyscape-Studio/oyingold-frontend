@@ -11,11 +11,14 @@ import { useCart } from "@/lib/cart-context";
 import { getMyAddresses, type SavedAddress } from "@/lib/api";
 import {
     CARD_PAYMENTS_ENABLED,
+    checkCoupon,
     createOrder,
     getCheckoutQuote,
+    type CheckoutDiscounts,
     type CheckoutQuotes,
     type StockShortage
 } from "@/lib/checkout-api";
+import { BIGGER_DISCOUNT_NOTICE, useCoupon } from "@/lib/coupon";
 import {
     EMPTY_FORM,
     buildCheckoutPayload,
@@ -30,6 +33,7 @@ import {
 } from "@/lib/checkout-form";
 import { isLgaOfState, isNigerianState } from "@/lib/nigeria-locations";
 import { startCardPayment } from "@/lib/payment-flow";
+import { CouponBox } from "@/components/app/CouponBox";
 import { BillingFields } from "./BillingFields";
 import { Field } from "./Field";
 import { OrderSummary } from "./OrderSummary";
@@ -67,6 +71,12 @@ export function CheckoutClient() {
     const [quotesLoading, setQuotesLoading] = useState(false);
     const [quotesError, setQuotesError] = useState<string | null>(null);
     const [quoteRetry, setQuoteRetry] = useState(0);
+    const [discounts, setDiscounts] = useState<CheckoutDiscounts | null>(null);
+
+    const { code: couponCode, ready: couponReady, setCode: applyCode, clear: clearCoupon } = useCoupon();
+    const [couponBusy, setCouponBusy] = useState(false);
+    const [couponError, setCouponError] = useState<string | null>(null);
+    const [couponNotice, setCouponNotice] = useState<string | null>(null);
 
     const [savedAddress, setSavedAddress] = useState<SavedAddress | null>(null);
     const savedChecked = useRef(false);
@@ -146,7 +156,23 @@ export function CheckoutClient() {
     // Shipping depends on where the order goes, so totals are re-quoted when the
     // delivery state or the cart changes. Both payment methods come back at once.
     useEffect(() => {
-        if (!accessToken || !hasItems) return;
+        // Wait until the saved coupon has been read, so the first quote already includes it.
+        if (!accessToken || !hasItems || !couponReady) return;
+
+        if (!locationReady) {
+            setQuotes(null);
+            setDiscounts(null);
+            setQuotesLoading(false);
+            setQuotesError(null);
+            return;
+        }
+
+        if (!locationReady) {
+            setQuotes(null);
+            setQuotesLoading(false);
+            setQuotesError(null);
+            return;
+        }
 
         if (!locationReady) {
             setQuotes(null);
@@ -159,17 +185,64 @@ export function CheckoutClient() {
         setQuotesLoading(true);
         setQuotesError(null);
 
-        getCheckoutQuote(deliveryState, accessToken).then((result) => {
+        getCheckoutQuote(deliveryState, accessToken, couponCode ?? undefined).then((result) => {
             if (cancelled) return;
             setQuotesLoading(false);
-            if (result.ok) setQuotes(result.quotes);
-            else setQuotesError(result.error);
+            if (result.ok) {
+                setQuotes(result.quotes);
+                setDiscounts(result.discounts ?? null);
+            } else {
+                setQuotesError(result.error);
+            }
         });
 
         return () => {
             cancelled = true;
         };
-    }, [accessToken, hasItems, cart, deliveryState, locationReady, quoteRetry]);
+    }, [accessToken, hasItems, cart, deliveryState, locationReady, quoteRetry, couponReady, couponCode]);
+
+    // What the server says the order gets off, for the payment method chosen.
+    const discount = discounts?.[values.paymentMethod] ?? null;
+
+    // The server refuses an order whose coupon doesn't work, so a code that has stopped working
+    // (expired, used up, now below its minimum) is dropped here and the customer is told why.
+    const failure = couponCode ? discount?.couponError : null;
+    useEffect(() => {
+        if (!failure) return;
+        toast.error(failure.message);
+        clearCoupon();
+    }, [failure, clearCoupon]);
+
+    async function handleApplyCoupon(input: string) {
+        if (!accessToken) return;
+
+        setCouponBusy(true);
+        setCouponError(null);
+        setCouponNotice(null);
+
+        const result = await checkCoupon(input, accessToken, deliveryState, values.paymentMethod);
+
+        setCouponBusy(false);
+
+        if (!result.ok) {
+            setCouponError(result.error);
+            return;
+        }
+
+        if (result.outcome === "not_needed") {
+            setCouponNotice(BIGGER_DISCOUNT_NOTICE);
+            return;
+        }
+
+        applyCode(result.code);
+        toast.success("Coupon applied");
+    }
+
+    function handleRemoveCoupon() {
+        clearCoupon();
+        setCouponError(null);
+        setCouponNotice(null);
+    }
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
@@ -195,7 +268,7 @@ export function CheckoutClient() {
         setSubmitting(true);
 
         const result = await createOrder(
-            buildCheckoutPayload(values, "INLINE"),
+            { ...buildCheckoutPayload(values, "INLINE"), ...(couponCode ? { couponCode } : {}) },
             accessToken
         );
 
@@ -203,7 +276,12 @@ export function CheckoutClient() {
             submittingRef.current = false;
             setSubmitting(false);
 
-            if (result.shortages?.length) {
+            if (result.code === "COUPON_INVALID") {
+                // The coupon stopped working between the quote and the order. Nothing was placed.
+                clearCoupon();
+                toast.error(result.error);
+                setQuoteRetry((n) => n + 1);
+            } else if (result.shortages?.length) {
                 toast.error(result.error, { description: describeShortages(result.shortages) });
                 await refreshCart();
             } else {
@@ -223,7 +301,10 @@ export function CheckoutClient() {
                 reference: result.payment.reference,
                 orderId: result.order.id,
                 accessToken,
-                onFinished: (ref) => router.push(completeUrl(ref))
+                onFinished: (ref) => {
+                    clearCoupon();
+                    router.push(completeUrl(ref));
+                }
             });
 
             if (!started.ok) {
@@ -237,6 +318,7 @@ export function CheckoutClient() {
         // Cash on delivery: the order is placed and waits for the shop to confirm
         // it. The submit stays locked until the page changes so a second click
         // can't place another order.
+        clearCoupon();
         setPlacedReference(result.order.reference);
         toast.success(`Order ${result.order.reference} placed`);
         router.push(`/checkout/complete?order=${encodeURIComponent(result.order.id)}`);
@@ -351,6 +433,21 @@ export function CheckoutClient() {
                 totalsError={quotesError}
                 submitting={submitting}
                 onRetryTotals={() => setQuoteRetry((n) => n + 1)}
+                discount={discount}
+                couponSlot={
+                    <CouponBox
+                        appliedCode={couponCode}
+                        busy={couponBusy || submitting}
+                        error={couponError}
+                        notice={
+                            couponCode && discount && discount.source !== "coupon"
+                                ? BIGGER_DISCOUNT_NOTICE
+                                : couponNotice
+                        }
+                        onApply={handleApplyCoupon}
+                        onRemove={handleRemoveCoupon}
+                    />
+                }
             />
         </form>
     );
