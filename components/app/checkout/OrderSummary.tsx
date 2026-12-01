@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatNaira, formatNairaExact } from "@/lib/format";
 import { getCartItemUnitPrice, getCartTotal, type Cart } from "@/lib/api";
-import type { Totals } from "@/lib/checkout-api";
+import type { DiscountInfo, Totals } from "@/lib/checkout-api";
+import { discountRowLabel } from "@/lib/coupon";
 
 function Row({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
     return (
@@ -26,7 +27,9 @@ export function OrderSummary({
     totalsLoading,
     totalsError,
     submitting,
-    onRetryTotals
+    onRetryTotals,
+    discount = null,
+    couponSlot
 }: {
     cart: Cart;
     totals: Totals | null;
@@ -36,6 +39,10 @@ export function OrderSummary({
     totalsError: string | null;
     submitting: boolean;
     onRetryTotals: () => void;
+    // Which discount the server applied, so the line can name it (a coupon code or "First order discount").
+    discount?: DiscountInfo | null;
+    // The coupon field, shown above the totals.
+    couponSlot?: React.ReactNode;
 }) {
     const placeOrderDisabled = submitting || awaitingLocation || totalsLoading || !totals;
 
@@ -80,6 +87,8 @@ export function OrderSummary({
                 })}
             </ul>
 
+            {couponSlot && <div className="mt-5 border-t pt-5">{couponSlot}</div>}
+
             <div className="mt-5 space-y-3 border-t pt-5">
                 {awaitingLocation ? (
                     <>
@@ -87,8 +96,8 @@ export function OrderSummary({
                         <Row
                             label="Shipping"
                             value={
-                                <span className="text-right text-xs text-muted-foreground">
-                                    Calculated once you choose your delivery state and local government
+                                <span className="text-right top-1 text-[0.5rem] text-muted-foreground">
+                                    Shipping is calculated once you choose your state and local government
                                 </span>
                             }
                         />
@@ -114,7 +123,7 @@ export function OrderSummary({
                             <Row label="Card processing fee" value={formatNairaExact(totals.paymentFee)} />
                         )}
                         {totals.discount > 0 && (
-                            <Row label="Discount" value={`-${formatNairaExact(totals.discount)}`} />
+                            <Row label={discountRowLabel(discount)} value={`-${formatNairaExact(totals.discount)}`} />
                         )}
                         <div className="border-t pt-3">
                             <Row label="Total" value={formatNairaExact(totals.total)} strong />
