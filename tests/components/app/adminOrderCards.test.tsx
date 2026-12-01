@@ -112,6 +112,35 @@ describe("OrderTotalsCard", () => {
     });
 });
 
+describe("OrderTotalsCard discount line", () => {
+    it("names the coupon that was used", () => {
+        render(
+            <OrderTotalsCard
+                order={makeOrder({ discount: "2100", couponCode: "SAVE10", totalAmount: "20850" })}
+            />
+        );
+
+        expect(screen.getByText("Discount (SAVE10)")).toBeTruthy();
+        expect(screen.getByText("-₦2,100")).toBeTruthy();
+    });
+
+    it("names the first-order discount", () => {
+        render(
+            <OrderTotalsCard
+                order={makeOrder({ discount: "2100", firstOrderDiscountApplied: true, totalAmount: "20850" })}
+            />
+        );
+
+        expect(screen.getByText("First order discount")).toBeTruthy();
+    });
+
+    it("keeps a plain Discount line for older orders that have a discount but no source", () => {
+        render(<OrderTotalsCard order={makeOrder({ discount: "500", totalAmount: "22450" })} />);
+
+        expect(screen.getByText("Discount")).toBeTruthy();
+    });
+});
+
 describe("OrderPaymentsCard", () => {
     it("explains that cash on delivery has no online payments", () => {
         render(<OrderPaymentsCard payments={[]} paymentMethod="COD" />);

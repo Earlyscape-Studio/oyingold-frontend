@@ -12,6 +12,8 @@ import {
     ShoppingCart01Icon,
     Tag01Icon,
     Store01Icon,
+    Coupon01Icon,
+    Discount01Icon,
     UserGroupIcon,
     Logout03Icon
  } from "@hugeicons/core-free-icons";
@@ -39,6 +41,8 @@ const NAV_ITEMS = [
     { href: "/admin/orders", label: "Orders", icon: ShoppingCart01Icon },
     { href: "/admin/categories", label: "Categories", icon: Tag01Icon },
     { href: "/admin/brands", label: "Brands", icon: Store01Icon },
+    { href: "/admin/coupons", label: "Coupons", icon: Coupon01Icon },
+    { href: "/admin/first-order-discount", label: "First-order discount", icon: Discount01Icon },
     { href: "/admin/admins", label: "Admins", icon: UserGroupIcon },
 ]
 

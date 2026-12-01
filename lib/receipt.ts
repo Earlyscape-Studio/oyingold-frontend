@@ -30,9 +30,24 @@ export type ReceiptData = {
     shippingFee: number;
     paymentFee: number;
     discount: number;
+    // The coupon code behind the discount, if one was used.
+    couponCode: string | null;
+    // How the discount line reads on screen: "Discount (SAVE10)" or "First order discount".
+    discountLabel: string;
     total: number;
     notes: string | null;
 };
+
+// The name of the discount line, for the receipt and the admin order totals: a coupon by its
+// code, the automatic first-order discount by name, and a plain "Discount" otherwise.
+export function discountLineLabel(order: {
+    couponCode?: string | null;
+    firstOrderDiscount?: boolean | null;
+}): string {
+    if (order.couponCode) return `Discount (${order.couponCode})`;
+    if (order.firstOrderDiscount) return "First order discount";
+    return "Discount";
+}
 
 // Street, then area, state and country, one line each.
 export function formatAddressLines(address: ShippingAddress | null): string[] {
@@ -83,6 +98,8 @@ export function buildReceiptData(
         shippingFee: order.shippingFee,
         paymentFee: order.paymentFee,
         discount: order.discount,
+        couponCode: order.couponCode ?? null,
+        discountLabel: discountLineLabel(order),
         total: order.total,
         notes: order.notes
     };

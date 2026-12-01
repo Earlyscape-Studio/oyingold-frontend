@@ -3,6 +3,7 @@ import {
     buildDeliverySlipData,
     buildReceiptData,
     deliverySlipFileName,
+    discountLineLabel,
     formatAddressLines,
     receiptFileName
 } from "@/lib/receipt";
@@ -140,5 +141,47 @@ describe("buildDeliverySlipData", () => {
         const slip = buildDeliverySlipData(adminOrder({ shippingAddress: null }), "OG-000042");
         expect(slip.hasAddress).toBe(false);
         expect(slip.recipientPhone).toBe("+234 812 3456 789");
+    });
+});
+
+describe("discountLineLabel", () => {
+    it("names a coupon discount by its code", () => {
+        expect(discountLineLabel({ couponCode: "SAVE10" })).toBe("Discount (SAVE10)");
+    });
+
+    it("names the automatic first-order discount", () => {
+        expect(discountLineLabel({ couponCode: null, firstOrderDiscount: true })).toBe("First order discount");
+    });
+
+    it("falls back to a plain label for older orders", () => {
+        expect(discountLineLabel({})).toBe("Discount");
+        expect(discountLineLabel({ couponCode: null, firstOrderDiscount: false })).toBe("Discount");
+    });
+
+    it("prefers the coupon when both are somehow present", () => {
+        expect(discountLineLabel({ couponCode: "SAVE10", firstOrderDiscount: true })).toBe("Discount (SAVE10)");
+    });
+});
+
+describe("buildReceiptData discount fields", () => {
+    it("carries the coupon code and label from the order", () => {
+        const data = buildReceiptData(
+            customerOrder({ discount: 2100, couponCode: "SAVE10", firstOrderDiscount: false, discountLabel: "SAVE10" }),
+            { status: "PAID" }
+        );
+        expect(data).toMatchObject({ discount: 2100, couponCode: "SAVE10", discountLabel: "Discount (SAVE10)" });
+    });
+
+    it("labels a first-order discount without a coupon code", () => {
+        const data = buildReceiptData(
+            customerOrder({ discount: 2100, couponCode: null, firstOrderDiscount: true }),
+            { status: "PAID" }
+        );
+        expect(data).toMatchObject({ couponCode: null, discountLabel: "First order discount" });
+    });
+
+    it("still builds for orders from before coupons existed", () => {
+        const data = buildReceiptData(customerOrder(), { status: "PAID" });
+        expect(data).toMatchObject({ discount: 0, couponCode: null, discountLabel: "Discount" });
     });
 });
